@@ -8,6 +8,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
+from admin_menu import build_main_menu, ADMIN_BUTTON
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
 from aiohttp import web
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -53,12 +54,6 @@ def init_db():
 def admin(uid):
     return db.execute("SELECT 1 FROM admins WHERE id=?",(uid,)).fetchone() is not None
 
-def main_kb():
-    return ReplyKeyboardMarkup(keyboard=[
-        [KeyboardButton(text="❤️ Sevimlilar"),KeyboardButton(text="🔎 Qidiruv")],
-        [KeyboardButton(text="🔢 Kod orqali topish"),KeyboardButton(text="🎬 Jami animelar")],
-        [KeyboardButton(text="🆕 Yangi animelar")]
-    ],resize_keyboard=True)
 
 def cancel_kb():
     return ReplyKeyboardMarkup(keyboard=[[KeyboardButton(text="❌ Bekor qilish")]],resize_keyboard=True)
@@ -118,34 +113,34 @@ async def start(m:Message,state:FSMContext):
           [InlineKeyboardButton(text=f"📢 {ch}",url="https://t.me/"+ch.lstrip("@"))] for ch in missing
         ]+[[InlineKeyboardButton(text="✅ Tekshirish",callback_data="checksub")]])
         return await m.answer("Botdan foydalanish uchun kanallarga obuna bo‘ling:",reply_markup=kb)
-    await m.answer("🎌 <b>ANIME WORLD</b>\nAnime olamiga xush kelibsiz! 🍥",reply_markup=main_kb())
+    await m.answer("🎌 <b>ANIME WORLD</b>\nAnime olamiga xush kelibsiz! 🍥",reply_markup=build_main_menu(admin(m.from_user.id)))
 
 @dp.callback_query(F.data=="checksub")
 async def checksub(c:CallbackQuery):
     missing=await subscription_missing(c.from_user.id)
     if missing: return await c.answer("Avval barcha kanallarga obuna bo‘ling.",show_alert=True)
     await c.message.delete()
-    await c.message.answer("✅ Obuna tasdiqlandi!",reply_markup=main_kb())
+    await c.message.answer("✅ Obuna tasdiqlandi!",reply_markup=build_main_menu(admin(c.from_user.id)))
 
 @dp.message(F.text=="❌ Bekor qilish")
 async def cancel(m:Message,state:FSMContext):
     await state.clear()
-    await m.answer("❌ Jarayon bekor qilindi.",reply_markup=main_kb())
+    await m.answer("❌ Jarayon bekor qilindi.",reply_markup=build_main_menu(admin(m.from_user.id)))
 
 @dp.message(F.text=="❤️ Sevimlilar")
 async def favorites(m:Message):
     rows=db.execute("SELECT a.* FROM anime a JOIN favorites f ON a.id=f.anime_id WHERE f.user_id=? ORDER BY a.title",(m.from_user.id,)).fetchall()
-    await m.answer("❤️ Sevimlilaringiz:" if rows else "Sevimlilar ro‘yxati bo‘sh.",reply_markup=anime_kb(rows) if rows else main_kb())
+    await m.answer("❤️ Sevimlilaringiz:" if rows else "Sevimlilar ro‘yxati bo‘sh.",reply_markup=anime_kb(rows) if rows else build_main_menu(admin(m.from_user.id)))
 
 @dp.message(F.text=="🎬 Jami animelar")
 async def all_anime(m:Message):
     rows=db.execute("SELECT * FROM anime ORDER BY id DESC").fetchall()
-    await m.answer(f"🎬 Jami: {len(rows)} ta anime",reply_markup=anime_kb(rows) if rows else main_kb())
+    await m.answer(f"🎬 Jami: {len(rows)} ta anime",reply_markup=anime_kb(rows) if rows else build_main_menu(admin(m.from_user.id)))
 
 @dp.message(F.text=="🆕 Yangi animelar")
 async def new_anime(m:Message):
     rows=db.execute("SELECT * FROM anime ORDER BY id DESC LIMIT 10").fetchall()
-    await m.answer("🆕 Yangi animelar:",reply_markup=anime_kb(rows) if rows else main_kb())
+    await m.answer("🆕 Yangi animelar:",reply_markup=anime_kb(rows) if rows else build_main_menu(admin(m.from_user.id)))
 
 @dp.message(F.text=="🔎 Qidiruv")
 async def search_start(m:Message,state:FSMContext):
@@ -157,7 +152,7 @@ async def search_do(m:Message,state:FSMContext):
     q=m.text or ""
     rows=db.execute("SELECT * FROM anime WHERE title LIKE ? ORDER BY title LIMIT 30",("%"+q+"%",)).fetchall()
     await state.clear()
-    await m.answer("🔎 Qidiruv natijalari:" if rows else "Hech narsa topilmadi.",reply_markup=anime_kb(rows) if rows else main_kb())
+    await m.answer("🔎 Qidiruv natijalari:" if rows else "Hech narsa topilmadi.",reply_markup=anime_kb(rows) if rows else build_main_menu(admin(m.from_user.id)))
 
 @dp.message(F.text=="🔢 Kod orqali topish")
 async def code_start(m:Message,state:FSMContext):
@@ -167,7 +162,7 @@ async def code_start(m:Message,state:FSMContext):
 @dp.message(Flow.code)
 async def code_do(m:Message,state:FSMContext):
     await state.clear()
-    if not (m.text or "").isdigit(): return await m.answer("Kod raqam bo‘lishi kerak.",reply_markup=main_kb())
+    if not (m.text or "").isdigit(): return await m.answer("Kod raqam bo‘lishi kerak.",reply_markup=build_main_menu(admin(m.from_user.id)))
     await show_anime(m,int(m.text),m.from_user.id)
 
 @dp.callback_query(F.data.startswith("anime:"))
@@ -192,6 +187,13 @@ async def episode(c:CallbackQuery):
     elif e["kind"]=="animation": await bot.send_animation(c.from_user.id,e["file_id"])
     else: await bot.send_message(c.from_user.id,e["text"] or "Qism kontenti yo‘q.")
     await c.answer()
+
+@dp.message(F.text == ADMIN_BUTTON)
+async def admin_menu_button(m: Message, state: FSMContext):
+    await state.clear()
+    if not admin(m.from_user.id):
+        return await m.answer("⛔ Bu bo‘lim faqat adminlar uchun.")
+    await m.answer("👑 <b>ADMIN PANEL</b>", reply_markup=admin_kb())
 
 @dp.message(Command("admin"))
 async def admin_panel(m:Message,state:FSMContext):
@@ -257,7 +259,7 @@ async def poster(m:Message,s:FSMContext):
 async def desc(m:Message,s:FSMContext):
     d=await s.get_data()
     cur=db.execute("INSERT INTO anime(title,genre,year,language,poster,description,created) VALUES(?,?,?,?,?,?,?)",(d["title"],d["genre"],d["year"],d["lang"],d.get("poster"),m.text,datetime.now(TZ).isoformat()))
-    db.commit(); await s.clear(); await m.answer(f"✅ Anime qo‘shildi!\n🎬 {d['title']}\n🔢 Kod: <code>{cur.lastrowid}</code>",reply_markup=main_kb())
+    db.commit(); await s.clear(); await m.answer(f"✅ Anime qo‘shildi!\n🎬 {d['title']}\n🔢 Kod: <code>{cur.lastrowid}</code>",reply_markup=build_main_menu(admin(m.from_user.id)))
 
 @dp.message(Flow.anime_id)
 async def ep_anime(m:Message,s:FSMContext):
@@ -278,31 +280,31 @@ async def ep_save(m:Message,s:FSMContext):
     else: return await m.answer("Video, fayl yoki matn yuboring.")
     d=await s.get_data()
     db.execute("INSERT OR REPLACE INTO episodes(anime_id,number,kind,file_id,text) VALUES(?,?,?,?,?)",(d["aid"],d["num"],kind,fid,txt)); db.commit()
-    await s.clear(); await m.answer("✅ Qism saqlandi.",reply_markup=main_kb())
+    await s.clear(); await m.answer("✅ Qism saqlandi.",reply_markup=build_main_menu(admin(m.from_user.id)))
 
 @dp.message(Flow.required)
 async def add_required(m:Message,s:FSMContext):
-    db.execute("INSERT OR IGNORE INTO required_channels(channel) VALUES(?)",(m.text.strip(),)); db.commit(); await s.clear(); await m.answer("✅ Majburiy kanal qo‘shildi.",reply_markup=main_kb())
+    db.execute("INSERT OR IGNORE INTO required_channels(channel) VALUES(?)",(m.text.strip(),)); db.commit(); await s.clear(); await m.answer("✅ Majburiy kanal qo‘shildi.",reply_markup=build_main_menu(admin(m.from_user.id)))
 @dp.message(Flow.postch)
 async def add_postch(m:Message,s:FSMContext):
-    db.execute("INSERT OR IGNORE INTO post_channels(channel) VALUES(?)",(m.text.strip(),)); db.commit(); await s.clear(); await m.answer("✅ Post kanali qo‘shildi.",reply_markup=main_kb())
+    db.execute("INSERT OR IGNORE INTO post_channels(channel) VALUES(?)",(m.text.strip(),)); db.commit(); await s.clear(); await m.answer("✅ Post kanali qo‘shildi.",reply_markup=build_main_menu(admin(m.from_user.id)))
 @dp.message(Flow.addadmin)
 async def add_admin(m:Message,s:FSMContext):
     if not (m.text or "").isdigit(): return await m.answer("ID raqam bo‘lishi kerak.")
-    db.execute("INSERT OR IGNORE INTO admins VALUES(?)",(int(m.text),)); db.commit(); await s.clear(); await m.answer("👑 Admin tayinlandi.",reply_markup=main_kb())
+    db.execute("INSERT OR IGNORE INTO admins VALUES(?)",(int(m.text),)); db.commit(); await s.clear(); await m.answer("👑 Admin tayinlandi.",reply_markup=build_main_menu(admin(m.from_user.id)))
 @dp.message(Flow.deladmin)
 async def del_admin(m:Message,s:FSMContext):
     if not (m.text or "").isdigit(): return await m.answer("ID raqam bo‘lishi kerak.")
     if int(m.text)==OWNER_ID: return await m.answer("Bot egasini adminlikdan olib bo‘lmaydi.")
-    db.execute("DELETE FROM admins WHERE id=?",(int(m.text),)); db.commit(); await s.clear(); await m.answer("Admin olib tashlandi.",reply_markup=main_kb())
+    db.execute("DELETE FROM admins WHERE id=?",(int(m.text),)); db.commit(); await s.clear(); await m.answer("Admin olib tashlandi.",reply_markup=build_main_menu(admin(m.from_user.id)))
 @dp.message(Flow.block)
 async def block_user(m:Message,s:FSMContext):
     if not (m.text or "").isdigit(): return await m.answer("ID raqam bo‘lishi kerak.")
-    db.execute("INSERT OR IGNORE INTO blocked VALUES(?)",(int(m.text),)); db.commit(); await s.clear(); await m.answer("Foydalanuvchi bloklandi.",reply_markup=main_kb())
+    db.execute("INSERT OR IGNORE INTO blocked VALUES(?)",(int(m.text),)); db.commit(); await s.clear(); await m.answer("Foydalanuvchi bloklandi.",reply_markup=build_main_menu(admin(m.from_user.id)))
 @dp.message(Flow.unblock)
 async def unblock_user(m:Message,s:FSMContext):
     if not (m.text or "").isdigit(): return await m.answer("ID raqam bo‘lishi kerak.")
-    db.execute("DELETE FROM blocked WHERE user_id=?",(int(m.text),)); db.commit(); await s.clear(); await m.answer("Blokdan olindi.",reply_markup=main_kb())
+    db.execute("DELETE FROM blocked WHERE user_id=?",(int(m.text),)); db.commit(); await s.clear(); await m.answer("Blokdan olindi.",reply_markup=build_main_menu(admin(m.from_user.id)))
 
 @dp.message(Flow.sched_channel)
 async def sched_channel(m:Message,s:FSMContext):
@@ -319,7 +321,7 @@ async def sched_interval(m:Message,s:FSMContext):
     if not (m.text or "").isdigit(): return await m.answer("Faqat raqam kiriting.")
     d=await s.get_data(); mins=int(m.text)
     db.execute("INSERT INTO scheduled(channel,kind,file_id,caption,interval_min,next_at) VALUES(?,?,?,?,?,?)",(d["channel"],d["kind"],d.get("fid"),d["cap"],mins,datetime.now(TZ).isoformat())); db.commit()
-    await s.clear(); await m.answer("✅ Post rejalashtirildi.",reply_markup=main_kb())
+    await s.clear(); await m.answer("✅ Post rejalashtirildi.",reply_markup=build_main_menu(admin(m.from_user.id)))
 
 async def post_tick():
     now=datetime.now(TZ).isoformat()
@@ -337,7 +339,7 @@ async def post_tick():
 @dp.message()
 async def fallback(m:Message):
     if m.text and m.text.startswith("/"): return
-    await m.answer("Menyudan kerakli bo‘limni tanlang 👇",reply_markup=main_kb())
+    await m.answer("Menyudan kerakli bo‘limni tanlang 👇",reply_markup=build_main_menu(admin(m.from_user.id)))
 
 async def on_startup(bot: Bot):
     if not WEBHOOK_URL:
