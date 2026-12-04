@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: anime-world-bot
+    name: dido-anime-bot
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt
@@ -13,7 +13,3 @@ services:
         sync: false
       - key: TIMEZONE
         value: Asia/Tashkent
-      - key: WEBHOOK_PATH
-        value: /webhook
-      - key: WEBHOOK_SECRET
-        generateValue: true

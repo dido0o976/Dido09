@@ -6,6 +6,8 @@ from aiogram.filters import CommandStart, Command
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, ReplyKeyboardMarkup, KeyboardButton
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
+from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.filters import StateFilter
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from admin_menu import build_main_menu, ADMIN_BUTTON
@@ -31,7 +33,7 @@ if not TOKEN:
 db = sqlite3.connect(DB_PATH, check_same_thread=False)
 db.row_factory = sqlite3.Row
 bot = Bot(TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
-dp = Dispatcher()
+dp = Dispatcher(storage=MemoryStorage())
 scheduler = AsyncIOScheduler(timezone=TZ)
 
 def init_db():
@@ -240,39 +242,70 @@ async def delete_plan(c:CallbackQuery):
 
 @dp.message(Flow.title)
 async def title(m:Message,s:FSMContext):
-    await s.update_data(title=m.text); await s.set_state(Flow.genre); await m.answer("Janrini kiriting:")
+    if not admin(m.from_user.id):
+        await m.answer("⛔ Bu amal faqat adminlar uchun.")
+        return
+    if not (m.text or "").strip(): return await m.answer("Anime nomini matn ko‘rinishida yuboring.")
+    await s.update_data(title=m.text.strip()); await s.set_state(Flow.genre); await m.answer("Janrini kiriting:",reply_markup=cancel_kb())
 @dp.message(Flow.genre)
 async def genre(m:Message,s:FSMContext):
-    await s.update_data(genre=m.text); await s.set_state(Flow.year); await m.answer("Chiqqan yilini kiriting:")
+    if not admin(m.from_user.id):
+        await m.answer("⛔ Bu amal faqat adminlar uchun.")
+        return
+    if not (m.text or "").strip(): return await m.answer("Janrni matn ko‘rinishida yuboring.")
+    await s.update_data(genre=m.text.strip()); await s.set_state(Flow.year); await m.answer("Chiqqan yilini kiriting:",reply_markup=cancel_kb())
 @dp.message(Flow.year)
 async def year(m:Message,s:FSMContext):
-    await s.update_data(year=m.text); await s.set_state(Flow.lang); await m.answer("Tilini kiriting:")
+    if not admin(m.from_user.id):
+        await m.answer("⛔ Bu amal faqat adminlar uchun.")
+        return
+    if not (m.text or "").strip(): return await m.answer("Yilni kiriting, masalan: 2024.")
+    await s.update_data(year=m.text.strip()); await s.set_state(Flow.lang); await m.answer("Tilini kiriting:",reply_markup=cancel_kb())
 @dp.message(Flow.lang)
 async def lang(m:Message,s:FSMContext):
-    await s.update_data(lang=m.text); await s.set_state(Flow.poster); await m.answer("Poster rasmini yuboring yoki skip yozing:")
+    if not admin(m.from_user.id):
+        await m.answer("⛔ Bu amal faqat adminlar uchun.")
+        return
+    if not (m.text or "").strip(): return await m.answer("Tilni kiriting, masalan: O‘zbekcha.")
+    await s.update_data(lang=m.text.strip()); await s.set_state(Flow.poster); await m.answer("Poster rasmini yuboring yoki skip yozing:",reply_markup=cancel_kb())
 @dp.message(Flow.poster)
 async def poster(m:Message,s:FSMContext):
+    if not admin(m.from_user.id):
+        await m.answer("⛔ Bu amal faqat adminlar uchun.")
+        return
     p=m.photo[-1].file_id if m.photo else None
     if not p and (m.text or "").lower()!="skip": return await m.answer("Rasm yuboring yoki skip yozing.")
-    await s.update_data(poster=p); await s.set_state(Flow.desc); await m.answer("Anime tavsifini yozing:")
+    await s.update_data(poster=p); await s.set_state(Flow.desc); await m.answer("Anime tavsifini yozing:",reply_markup=cancel_kb())
 @dp.message(Flow.desc)
 async def desc(m:Message,s:FSMContext):
+    if not admin(m.from_user.id):
+        await m.answer("⛔ Bu amal faqat adminlar uchun.")
+        return
     d=await s.get_data()
-    cur=db.execute("INSERT INTO anime(title,genre,year,language,poster,description,created) VALUES(?,?,?,?,?,?,?)",(d["title"],d["genre"],d["year"],d["lang"],d.get("poster"),m.text,datetime.now(TZ).isoformat()))
+    cur=db.execute("INSERT INTO anime(title,genre,year,language,poster,description,created) VALUES(?,?,?,?,?,?,?)",(d["title"],d["genre"],d["year"],d["lang"],d.get("poster"),(m.text or "").strip(),datetime.now(TZ).isoformat()))
     db.commit(); await s.clear(); await m.answer(f"✅ Anime qo‘shildi!\n🎬 {d['title']}\n🔢 Kod: <code>{cur.lastrowid}</code>",reply_markup=build_main_menu(admin(m.from_user.id)))
 
 @dp.message(Flow.anime_id)
 async def ep_anime(m:Message,s:FSMContext):
+    if not admin(m.from_user.id):
+        await m.answer("⛔ Bu amal faqat adminlar uchun.")
+        return
     if not (m.text or "").isdigit(): return await m.answer("Kod raqam bo‘lishi kerak.")
     a=db.execute("SELECT * FROM anime WHERE id=?",(int(m.text),)).fetchone()
     if not a: return await m.answer("Anime topilmadi. Qayta kiriting:")
-    await s.update_data(aid=a["id"]); await s.set_state(Flow.ep_num); await m.answer(f"{a['title']} uchun qism raqami:")
+    await s.update_data(aid=a["id"]); await s.set_state(Flow.ep_num); await m.answer(f"{a['title']} uchun qism raqami:",reply_markup=cancel_kb())
 @dp.message(Flow.ep_num)
 async def ep_number(m:Message,s:FSMContext):
+    if not admin(m.from_user.id):
+        await m.answer("⛔ Bu amal faqat adminlar uchun.")
+        return
     if not (m.text or "").isdigit(): return await m.answer("Qism raqami son bo‘lishi kerak.")
-    await s.update_data(num=int(m.text)); await s.set_state(Flow.ep_file); await m.answer("Video, hujjat yoki matn yuboring:")
+    await s.update_data(num=int(m.text)); await s.set_state(Flow.ep_file); await m.answer("Video, hujjat yoki matn yuboring:",reply_markup=cancel_kb())
 @dp.message(Flow.ep_file)
 async def ep_save(m:Message,s:FSMContext):
+    if not admin(m.from_user.id):
+        await m.answer("⛔ Bu amal faqat adminlar uchun.")
+        return
     if m.video: kind,fid,txt="video",m.video.file_id,m.caption or ""
     elif m.document: kind,fid,txt="document",m.document.file_id,m.caption or ""
     elif m.animation: kind,fid,txt="animation",m.animation.file_id,m.caption or ""
@@ -284,40 +317,67 @@ async def ep_save(m:Message,s:FSMContext):
 
 @dp.message(Flow.required)
 async def add_required(m:Message,s:FSMContext):
+    if not admin(m.from_user.id):
+        await m.answer("⛔ Bu amal faqat adminlar uchun.")
+        return
     db.execute("INSERT OR IGNORE INTO required_channels(channel) VALUES(?)",(m.text.strip(),)); db.commit(); await s.clear(); await m.answer("✅ Majburiy kanal qo‘shildi.",reply_markup=build_main_menu(admin(m.from_user.id)))
 @dp.message(Flow.postch)
 async def add_postch(m:Message,s:FSMContext):
+    if not admin(m.from_user.id):
+        await m.answer("⛔ Bu amal faqat adminlar uchun.")
+        return
     db.execute("INSERT OR IGNORE INTO post_channels(channel) VALUES(?)",(m.text.strip(),)); db.commit(); await s.clear(); await m.answer("✅ Post kanali qo‘shildi.",reply_markup=build_main_menu(admin(m.from_user.id)))
 @dp.message(Flow.addadmin)
 async def add_admin(m:Message,s:FSMContext):
+    if not admin(m.from_user.id):
+        await m.answer("⛔ Bu amal faqat adminlar uchun.")
+        return
     if not (m.text or "").isdigit(): return await m.answer("ID raqam bo‘lishi kerak.")
     db.execute("INSERT OR IGNORE INTO admins VALUES(?)",(int(m.text),)); db.commit(); await s.clear(); await m.answer("👑 Admin tayinlandi.",reply_markup=build_main_menu(admin(m.from_user.id)))
 @dp.message(Flow.deladmin)
 async def del_admin(m:Message,s:FSMContext):
+    if not admin(m.from_user.id):
+        await m.answer("⛔ Bu amal faqat adminlar uchun.")
+        return
     if not (m.text or "").isdigit(): return await m.answer("ID raqam bo‘lishi kerak.")
     if int(m.text)==OWNER_ID: return await m.answer("Bot egasini adminlikdan olib bo‘lmaydi.")
     db.execute("DELETE FROM admins WHERE id=?",(int(m.text),)); db.commit(); await s.clear(); await m.answer("Admin olib tashlandi.",reply_markup=build_main_menu(admin(m.from_user.id)))
 @dp.message(Flow.block)
 async def block_user(m:Message,s:FSMContext):
+    if not admin(m.from_user.id):
+        await m.answer("⛔ Bu amal faqat adminlar uchun.")
+        return
     if not (m.text or "").isdigit(): return await m.answer("ID raqam bo‘lishi kerak.")
     db.execute("INSERT OR IGNORE INTO blocked VALUES(?)",(int(m.text),)); db.commit(); await s.clear(); await m.answer("Foydalanuvchi bloklandi.",reply_markup=build_main_menu(admin(m.from_user.id)))
 @dp.message(Flow.unblock)
 async def unblock_user(m:Message,s:FSMContext):
+    if not admin(m.from_user.id):
+        await m.answer("⛔ Bu amal faqat adminlar uchun.")
+        return
     if not (m.text or "").isdigit(): return await m.answer("ID raqam bo‘lishi kerak.")
     db.execute("DELETE FROM blocked WHERE user_id=?",(int(m.text),)); db.commit(); await s.clear(); await m.answer("Blokdan olindi.",reply_markup=build_main_menu(admin(m.from_user.id)))
 
 @dp.message(Flow.sched_channel)
 async def sched_channel(m:Message,s:FSMContext):
-    await s.update_data(channel=m.text.strip()); await s.set_state(Flow.sched_content); await m.answer("Post matnini yoki rasm/video bilan caption yuboring:")
+    if not admin(m.from_user.id):
+        await m.answer("⛔ Bu amal faqat adminlar uchun.")
+        return
+    await s.update_data(channel=m.text.strip()); await s.set_state(Flow.sched_content); await m.answer("Post matnini yoki rasm/video bilan caption yuboring:",reply_markup=cancel_kb())
 @dp.message(Flow.sched_content)
 async def sched_content(m:Message,s:FSMContext):
+    if not admin(m.from_user.id):
+        await m.answer("⛔ Bu amal faqat adminlar uchun.")
+        return
     if m.photo: kind,fid,cap="photo",m.photo[-1].file_id,m.caption or ""
     elif m.video: kind,fid,cap="video",m.video.file_id,m.caption or ""
     else: kind,fid,cap="text",None,m.text or ""
     await s.update_data(kind=kind,fid=fid,cap=cap); await s.set_state(Flow.sched_interval)
-    await m.answer("Takrorlash oralig‘i (daqiqada). Bir martalik post uchun 0 kiriting:")
+    await m.answer("Takrorlash oralig‘i (daqiqada). Bir martalik post uchun 0 kiriting:",reply_markup=cancel_kb())
 @dp.message(Flow.sched_interval)
 async def sched_interval(m:Message,s:FSMContext):
+    if not admin(m.from_user.id):
+        await m.answer("⛔ Bu amal faqat adminlar uchun.")
+        return
     if not (m.text or "").isdigit(): return await m.answer("Faqat raqam kiriting.")
     d=await s.get_data(); mins=int(m.text)
     db.execute("INSERT INTO scheduled(channel,kind,file_id,caption,interval_min,next_at) VALUES(?,?,?,?,?,?)",(d["channel"],d["kind"],d.get("fid"),d["cap"],mins,datetime.now(TZ).isoformat())); db.commit()
@@ -336,7 +396,7 @@ async def post_tick():
             db.commit()
         except Exception: logging.exception("Post yuborilmadi: %s",p["id"])
 
-@dp.message()
+@dp.message(StateFilter(None))
 async def fallback(m:Message):
     if m.text and m.text.startswith("/"): return
     await m.answer("Menyudan kerakli bo‘limni tanlang 👇",reply_markup=build_main_menu(admin(m.from_user.id)))
